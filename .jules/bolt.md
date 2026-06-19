@@ -1,0 +1,3 @@
+## 2025-05-22 - [Tile Rendering Bottleneck]
+**Learning:** The initial implementation of the hex grid renderer processes all ~6400 tiles every frame, even when they are off-screen. Additionally, the camera animation loop triggers a React state update and re-render on every frame regardless of movement, leading to high CPU usage and unnecessary DOM/VDOM overhead. Redundant trigonometric calculations for hex corners further compound the per-tile overhead.
+**Action:** Implement frustum culling to skip off-screen tiles, pre-calculate geometric constants, and add an animation threshold to halt the rendering loop when the camera is stationary.

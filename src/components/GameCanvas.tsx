@@ -1,9 +1,18 @@
 import React, { useRef, useEffect, useState, useCallback, useImperativeHandle, forwardRef } from 'react';
 import { useGameStore } from '../stores/useGameStore';
-import { axialToPixel, getHexCorners, pixelToAxial, Point } from '../utils/hexMath';
+import { axialToPixel, pixelToAxial } from '../utils/hexMath';
 import { BIOME_COLORS, RESOURCE_ICONS } from '../modules/world/renderUtils';
 
 const HEX_SIZE = 30;
+
+// Pre-calculate hex offsets to avoid redundant trig calls in render loop
+const HEX_OFFSETS = Array.from({ length: 6 }, (_, i) => {
+    const angle_rad = (Math.PI / 180) * (60 * i);
+    return {
+        x: Math.cos(angle_rad) * HEX_SIZE,
+        y: Math.sin(angle_rad) * HEX_SIZE
+    };
+});
 
 export interface GameCanvasHandle {
     jumpTo: (normX: number, normY: number) => void;
@@ -15,8 +24,14 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
 
   const [camera, setCamera] = useState({ x: 0, y: 0, zoom: 1 });
   const [targetCamera, setTargetCamera] = useState({ x: 0, y: 0, zoom: 1 });
+  const cameraRef = useRef(camera);
   const [isDragging, setIsDragging] = useState(false);
   const [lastMousePos, setLastMousePos] = useState({ x: 0, y: 0 });
+
+  // Sync ref with state
+  useEffect(() => {
+    cameraRef.current = camera;
+  }, [camera]);
 
   // Smooth camera animation
   useEffect(() => {
@@ -24,15 +39,25 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
     const lerp = (start: number, end: number, t: number) => start + (end - start) * t;
 
     const animate = () => {
-        setCamera(prev => ({
-            x: lerp(prev.x, targetCamera.x, 0.15),
-            y: lerp(prev.y, targetCamera.y, 0.15),
-            zoom: lerp(prev.zoom, targetCamera.zoom, 0.15)
-        }));
+        const curr = cameraRef.current;
+        const dx = targetCamera.x - curr.x;
+        const dy = targetCamera.y - curr.y;
+        const dz = targetCamera.zoom - curr.zoom;
+
+        // Stop animation when very close to target to save CPU
+        if (Math.abs(dx) < 0.1 && Math.abs(dy) < 0.1 && Math.abs(dz) < 0.001) {
+          return;
+        }
+
+        setCamera({
+          x: lerp(curr.x, targetCamera.x, 0.15),
+          y: lerp(curr.y, targetCamera.y, 0.15),
+          zoom: lerp(curr.zoom, targetCamera.zoom, 0.15)
+        });
         frameId = requestAnimationFrame(animate);
     };
 
-    animate();
+    frameId = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(frameId);
   }, [targetCamera]);
 
@@ -49,16 +74,31 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
     ctx.translate(canvas.width / 2 + camera.x, canvas.height / 2 + camera.y);
     ctx.scale(camera.zoom, camera.zoom);
 
+    // Frustum culling: calculate visible bounds in world space
+    const minX = (-canvas.width / 2 - camera.x) / camera.zoom;
+    const maxX = (canvas.width / 2 - camera.x) / camera.zoom;
+    const minY = (-canvas.height / 2 - camera.y) / camera.zoom;
+    const maxY = (canvas.height / 2 - camera.y) / camera.zoom;
+
     // Render Tiles
     tiles.forEach((tile) => {
       const center = axialToPixel({ q: tile.q, r: tile.r }, HEX_SIZE);
-      const corners = getHexCorners(center, HEX_SIZE);
+
+      // Simple frustum culling check
+      if (
+        center.x + HEX_SIZE < minX ||
+        center.x - HEX_SIZE > maxX ||
+        center.y + HEX_SIZE < minY ||
+        center.y - HEX_SIZE > maxY
+      ) {
+        return;
+      }
 
       // Draw Hexagon
       ctx.beginPath();
-      ctx.moveTo(corners[0].x, corners[0].y);
+      ctx.moveTo(center.x + HEX_OFFSETS[0].x, center.y + HEX_OFFSETS[0].y);
       for (let i = 1; i < 6; i++) {
-        ctx.lineTo(corners[i].x, corners[i].y);
+        ctx.lineTo(center.x + HEX_OFFSETS[i].x, center.y + HEX_OFFSETS[i].y);
       }
       ctx.closePath();
 
@@ -132,7 +172,7 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
     }
   };
 
-  const handleMouseUp = (e: React.MouseEvent) => {
+  const handleMouseUp = () => {
     if (!isDragging) {
         // Handle click
     }
