@@ -1,9 +1,13 @@
-import React, { useRef, useEffect, useState, useCallback, useImperativeHandle, forwardRef } from 'react';
+import React, { useRef, useEffect, useCallback, useImperativeHandle, forwardRef } from 'react';
 import { useGameStore } from '../stores/useGameStore';
-import { axialToPixel, getHexCorners, pixelToAxial, Point } from '../utils/hexMath';
+import { axialToPixel, getHexCorners, pixelToAxial } from '../utils/hexMath';
 import { BIOME_COLORS, RESOURCE_ICONS } from '../modules/world/renderUtils';
 
 const HEX_SIZE = 30;
+// Hex height is sqrt(3) * size
+const HEX_HEIGHT = Math.sqrt(3) * HEX_SIZE;
+// Hex width is 2 * size, but horizontal spacing is 1.5 * size
+const HEX_WIDTH_SPACING = 1.5 * HEX_SIZE;
 
 export interface GameCanvasHandle {
     jumpTo: (normX: number, normY: number) => void;
@@ -13,28 +17,11 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { tiles, mapWidth, mapHeight, civilizations, cities, selectedTileId, selectTile } = useGameStore();
 
-  const [camera, setCamera] = useState({ x: 0, y: 0, zoom: 1 });
-  const [targetCamera, setTargetCamera] = useState({ x: 0, y: 0, zoom: 1 });
-  const [isDragging, setIsDragging] = useState(false);
-  const [lastMousePos, setLastMousePos] = useState({ x: 0, y: 0 });
-
-  // Smooth camera animation
-  useEffect(() => {
-    let frameId: number;
-    const lerp = (start: number, end: number, t: number) => start + (end - start) * t;
-
-    const animate = () => {
-        setCamera(prev => ({
-            x: lerp(prev.x, targetCamera.x, 0.15),
-            y: lerp(prev.y, targetCamera.y, 0.15),
-            zoom: lerp(prev.zoom, targetCamera.zoom, 0.15)
-        }));
-        frameId = requestAnimationFrame(animate);
-    };
-
-    animate();
-    return () => cancelAnimationFrame(frameId);
-  }, [targetCamera]);
+  const cameraRef = useRef({ x: 0, y: 0, zoom: 1 });
+  const targetCameraRef = useRef({ x: 0, y: 0, zoom: 1 });
+  const isDraggingRef = useRef(false);
+  const lastMousePosRef = useRef({ x: 0, y: 0 });
+  const requestRef = useRef<number>(0);
 
   const render = useCallback(() => {
     const canvas = canvasRef.current;
@@ -42,16 +29,37 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const camera = cameraRef.current;
+    const { width, height } = canvas;
+
     // Clear canvas
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.clearRect(0, 0, width, height);
 
     ctx.save();
-    ctx.translate(canvas.width / 2 + camera.x, canvas.height / 2 + camera.y);
+    ctx.translate(width / 2 + camera.x, height / 2 + camera.y);
     ctx.scale(camera.zoom, camera.zoom);
+
+    // Frustum Culling Calculation
+    // We need to find which tiles are visible in the current viewport.
+    // Viewport bounds in world space:
+    const viewLeft = (-width / 2 - camera.x) / camera.zoom;
+    const viewRight = (width / 2 - camera.x) / camera.zoom;
+    const viewTop = (-height / 2 - camera.y) / camera.zoom;
+    const viewBottom = (height / 2 - camera.y) / camera.zoom;
+
+    // Buffer to ensure smooth edges
+    const buffer = HEX_SIZE * 2;
 
     // Render Tiles
     tiles.forEach((tile) => {
       const center = axialToPixel({ q: tile.q, r: tile.r }, HEX_SIZE);
+
+      // Frustum Culling check
+      if (center.x < viewLeft - buffer || center.x > viewRight + buffer ||
+          center.y < viewTop - buffer || center.y > viewBottom + buffer) {
+        return;
+      }
+
       const corners = getHexCorners(center, HEX_SIZE);
 
       // Draw Hexagon
@@ -97,7 +105,35 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
     });
 
     ctx.restore();
-  }, [tiles, camera, civilizations, cities, selectedTileId]);
+  }, [tiles, civilizations, cities, selectedTileId]);
+
+  // Optimized animation loop
+  const animate = useCallback(() => {
+    const lerp = (start: number, end: number, t: number) => start + (end - start) * t;
+    const camera = cameraRef.current;
+    const target = targetCameraRef.current;
+
+    const dx = target.x - camera.x;
+    const dy = target.y - camera.y;
+    const dz = target.zoom - camera.zoom;
+
+    // Check if we need to continue animating
+    const isMoving = Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01 || Math.abs(dz) > 0.001;
+
+    if (isMoving) {
+        camera.x = lerp(camera.x, target.x, 0.15);
+        camera.y = lerp(camera.y, target.y, 0.15);
+        camera.zoom = lerp(camera.zoom, target.zoom, 0.15);
+        render();
+    }
+
+    requestRef.current = requestAnimationFrame(animate);
+  }, [render]);
+
+  useEffect(() => {
+    requestRef.current = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(requestRef.current);
+  }, [animate]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -119,24 +155,22 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
   }, [render]);
 
   const handleMouseDown = (e: React.MouseEvent) => {
-    setIsDragging(true);
-    setLastMousePos({ x: e.clientX, y: e.clientY });
+    isDraggingRef.current = true;
+    lastMousePosRef.current = { x: e.clientX, y: e.clientY };
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
-    if (isDragging) {
-      const dx = (e.clientX - lastMousePos.x);
-      const dy = (e.clientY - lastMousePos.y);
-      setTargetCamera(prev => ({ ...prev, x: prev.x + dx, y: prev.y + dy }));
-      setLastMousePos({ x: e.clientX, y: e.clientY });
+    if (isDraggingRef.current) {
+      const dx = (e.clientX - lastMousePosRef.current.x);
+      const dy = (e.clientY - lastMousePosRef.current.y);
+      targetCameraRef.current.x += dx;
+      targetCameraRef.current.y += dy;
+      lastMousePosRef.current = { x: e.clientX, y: e.clientY };
     }
   };
 
-  const handleMouseUp = (e: React.MouseEvent) => {
-    if (!isDragging) {
-        // Handle click
-    }
-    setIsDragging(false);
+  const handleMouseUp = () => {
+    isDraggingRef.current = false;
   };
 
   const handleClick = (e: React.MouseEvent) => {
@@ -148,6 +182,7 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
     const mouseX = e.clientX - rect.left;
     const mouseY = e.clientY - rect.top;
 
+    const camera = cameraRef.current;
     const worldX = (mouseX - canvas.width / 2 - camera.x) / camera.zoom;
     const worldY = (mouseY - canvas.height / 2 - camera.y) / camera.zoom;
 
@@ -164,19 +199,16 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
   const handleWheel = (e: React.WheelEvent) => {
     const zoomSpeed = 0.2;
     const delta = e.deltaY > 0 ? -zoomSpeed : zoomSpeed;
-    setTargetCamera(prev => ({ ...prev, zoom: Math.max(0.2, Math.min(3, prev.zoom + delta)) }));
+    targetCameraRef.current.zoom = Math.max(0.2, Math.min(3, targetCameraRef.current.zoom + delta));
   };
 
   useImperativeHandle(ref, () => ({
     jumpTo: (normX: number, normY: number) => {
-        const worldW = mapWidth * HEX_SIZE * 1.5;
-        const worldH = mapHeight * HEX_SIZE * Math.sqrt(3);
+        const worldW = mapWidth * HEX_WIDTH_SPACING;
+        const worldH = mapHeight * HEX_HEIGHT;
 
-        setTargetCamera(prev => ({
-            ...prev,
-            x: -(normX - 0.5) * worldW * prev.zoom,
-            y: -(normY - 0.5) * worldH * prev.zoom
-        }));
+        targetCameraRef.current.x = -(normX - 0.5) * worldW * targetCameraRef.current.zoom;
+        targetCameraRef.current.y = -(normY - 0.5) * worldH * targetCameraRef.current.zoom;
     }
   }));
 
