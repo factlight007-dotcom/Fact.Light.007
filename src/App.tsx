@@ -7,7 +7,7 @@ import TechPanel from './components/TechPanel';
 import StatsPanel from './components/StatsPanel';
 import ResourceBar from './components/ResourceBar';
 import DetailPanel from './components/DetailPanel';
-import { ChevronRight, ChevronLeft, BookOpen, History as HistoryIcon, Globe } from 'lucide-react';
+import { BookOpen, History as HistoryIcon, Globe } from 'lucide-react';
 import { saveGame, loadGame } from './modules/save/SaveSystem';
 
 const App: React.FC = () => {
