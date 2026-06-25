@@ -1,0 +1,3 @@
+## 2025-05-15 - [Optimization: Frustum Culling and Math Optimization in GameCanvas]
+**Learning:** For a large hexagonal grid (e.g., 80x80), rendering every tile every frame is extremely inefficient ($O(N_{total})$). Implementing frustum culling by calculating the visible axial coordinate range based on the camera's viewport reduces complexity to $O(N_{visible})$, which is much smaller when zoomed in.
+**Action:** Always implement frustum culling for tiled maps. Additionally, pre-calculate trigonometric constants (like hex corner offsets) outside the high-frequency render loop to minimize CPU overhead.
