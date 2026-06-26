@@ -1,9 +1,19 @@
 import React, { useRef, useEffect, useState, useCallback, useImperativeHandle, forwardRef } from 'react';
 import { useGameStore } from '../stores/useGameStore';
-import { axialToPixel, getHexCorners, pixelToAxial, Point } from '../utils/hexMath';
+import { axialToPixel, pixelToAxial, SQRT_3 } from '../utils/hexMath';
+import { getTileId } from '../types/world';
 import { BIOME_COLORS, RESOURCE_ICONS } from '../modules/world/renderUtils';
 
 const HEX_SIZE = 30;
+
+// Pre-calculate corner offsets for optimization
+const HEX_CORNERS = Array.from({ length: 6 }, (_, i) => {
+  const angle_rad = (Math.PI / 180) * (60 * i);
+  return {
+    x: HEX_SIZE * Math.cos(angle_rad),
+    y: HEX_SIZE * Math.sin(angle_rad)
+  };
+});
 
 export interface GameCanvasHandle {
     jumpTo: (normX: number, normY: number) => void;
@@ -49,55 +59,89 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
     ctx.translate(canvas.width / 2 + camera.x, canvas.height / 2 + camera.y);
     ctx.scale(camera.zoom, camera.zoom);
 
-    // Render Tiles
-    tiles.forEach((tile) => {
-      const center = axialToPixel({ q: tile.q, r: tile.r }, HEX_SIZE);
-      const corners = getHexCorners(center, HEX_SIZE);
+    // Frustum Culling Logic:
+    // Determine the visible range of axial coordinates (q, r)
+    // Canvas dimensions in world space
+    const viewWidth = canvas.width / camera.zoom;
+    const viewHeight = canvas.height / camera.zoom;
 
-      // Draw Hexagon
-      ctx.beginPath();
-      ctx.moveTo(corners[0].x, corners[0].y);
-      for (let i = 1; i < 6; i++) {
-        ctx.lineTo(corners[i].x, corners[i].y);
-      }
-      ctx.closePath();
+    // Viewport top-left and bottom-right in world space
+    const topLeftX = (-canvas.width / 2 - camera.x) / camera.zoom;
+    const topLeftY = (-canvas.height / 2 - camera.y) / camera.zoom;
+    const bottomRightX = topLeftX + viewWidth;
+    const bottomRightY = topLeftY + viewHeight;
 
-      // Fill with biome color
-      ctx.fillStyle = BIOME_COLORS[tile.biome];
-      ctx.fill();
+    // Add padding (1.5 * HEX_SIZE) to ensure partial tiles are rendered
+    const padding = HEX_SIZE * 1.5;
 
-      // Stroke border
-      ctx.strokeStyle = tile.id === selectedTileId ? '#ffffff' : '#334155';
-      ctx.lineWidth = tile.id === selectedTileId ? 2 : 0.5;
-      ctx.stroke();
+    // Convert world boundaries to axial coordinate ranges
+    // We check all 4 corners of the viewport to find the min/max axial coordinates
+    const corners = [
+      pixelToAxial({ x: topLeftX - padding, y: topLeftY - padding }, HEX_SIZE),
+      pixelToAxial({ x: bottomRightX + padding, y: topLeftY - padding }, HEX_SIZE),
+      pixelToAxial({ x: topLeftX - padding, y: bottomRightY + padding }, HEX_SIZE),
+      pixelToAxial({ x: bottomRightX + padding, y: bottomRightY + padding }, HEX_SIZE)
+    ];
 
-      // Draw Resource
-      if (tile.resource) {
-        ctx.font = '12px serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(RESOURCE_ICONS[tile.resource] || '', center.x, center.y);
-      }
+    const qMin = Math.max(Math.min(...corners.map(c => c.q)), -Math.floor(mapHeight / 2) - mapWidth);
+    const qMax = Math.min(Math.max(...corners.map(c => c.q)), mapWidth);
+    const rMin = Math.max(Math.min(...corners.map(c => c.r)), -Math.floor(mapWidth / 2) - mapHeight);
+    const rMax = Math.min(Math.max(...corners.map(c => c.r)), mapHeight);
 
-      // Draw City
-      if (tile.cityId) {
-        const city = cities[tile.cityId];
-        const civ = civilizations[city.civId];
-        ctx.fillStyle = civ?.color || '#ffffff';
+    // Render only visible tiles
+    for (let r = rMin; r <= rMax; r++) {
+      for (let q = qMin; q <= qMax; q++) {
+        const tileId = getTileId(q, r);
+        const tile = tiles.get(tileId);
+        if (!tile) continue;
+
+        const center = axialToPixel({ q: tile.q, r: tile.r }, HEX_SIZE);
+
+        // Draw Hexagon using pre-calculated offsets
         ctx.beginPath();
-        ctx.rect(center.x - 8, center.y - 8, 16, 16);
+        ctx.moveTo(center.x + HEX_CORNERS[0].x, center.y + HEX_CORNERS[0].y);
+        for (let i = 1; i < 6; i++) {
+          ctx.lineTo(center.x + HEX_CORNERS[i].x, center.y + HEX_CORNERS[i].y);
+        }
+        ctx.closePath();
+
+        // Fill with biome color
+        ctx.fillStyle = BIOME_COLORS[tile.biome];
         ctx.fill();
-        ctx.strokeStyle = '#000000';
+
+        // Stroke border
+        ctx.strokeStyle = tile.id === selectedTileId ? '#ffffff' : '#334155';
+        ctx.lineWidth = tile.id === selectedTileId ? 2 : 0.5;
         ctx.stroke();
 
-        ctx.font = 'bold 10px sans-serif';
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(city.name, center.x, center.y - 15);
+        // Draw Resource
+        if (tile.resource) {
+          ctx.font = '12px serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(RESOURCE_ICONS[tile.resource] || '', center.x, center.y);
+        }
+
+        // Draw City
+        if (tile.cityId) {
+          const city = cities[tile.cityId];
+          const civ = civilizations[city.civId];
+          ctx.fillStyle = civ?.color || '#ffffff';
+          ctx.beginPath();
+          ctx.rect(center.x - 8, center.y - 8, 16, 16);
+          ctx.fill();
+          ctx.strokeStyle = '#000000';
+          ctx.stroke();
+
+          ctx.font = 'bold 10px sans-serif';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(city.name, center.x, center.y - 15);
+        }
       }
-    });
+    }
 
     ctx.restore();
-  }, [tiles, camera, civilizations, cities, selectedTileId]);
+  }, [tiles, camera, civilizations, cities, selectedTileId, mapWidth, mapHeight]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -132,7 +176,7 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
     }
   };
 
-  const handleMouseUp = (e: React.MouseEvent) => {
+  const handleMouseUp = () => {
     if (!isDragging) {
         // Handle click
     }
@@ -170,7 +214,7 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
   useImperativeHandle(ref, () => ({
     jumpTo: (normX: number, normY: number) => {
         const worldW = mapWidth * HEX_SIZE * 1.5;
-        const worldH = mapHeight * HEX_SIZE * Math.sqrt(3);
+        const worldH = mapHeight * HEX_SIZE * SQRT_3;
 
         setTargetCamera(prev => ({
             ...prev,

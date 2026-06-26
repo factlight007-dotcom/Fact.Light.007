@@ -54,13 +54,17 @@ export function getAxialNeighbors(axial: Axial): Axial[] {
   }));
 }
 
+export const SQRT_3 = Math.sqrt(3);
+export const SQRT_3_2 = SQRT_3 / 2;
+export const SQRT_3_3 = SQRT_3 / 3;
+
 /**
  * Converts axial coordinates to pixel coordinates.
  * size is the distance from the center to a corner.
  */
 export function axialToPixel(axial: Axial, size: number): Point {
-  const x = size * (3 / 2 * axial.q);
-  const y = size * (Math.sqrt(3) / 2 * axial.q + Math.sqrt(3) * axial.r);
+  const x = size * (1.5 * axial.q);
+  const y = size * (SQRT_3_2 * axial.q + SQRT_3 * axial.r);
   return { x, y };
 }
 
@@ -69,7 +73,7 @@ export function axialToPixel(axial: Axial, size: number): Point {
  */
 export function pixelToAxial(point: Point, size: number): Axial {
   const q = (2 / 3 * point.x) / size;
-  const r = (-1 / 3 * point.x + Math.sqrt(3) / 3 * point.y) / size;
+  const r = (-1 / 3 * point.x + SQRT_3_3 * point.y) / size;
   return axialRound({ q, r });
 }
 
