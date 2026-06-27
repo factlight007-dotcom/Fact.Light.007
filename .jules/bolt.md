@@ -1,0 +1,3 @@
+## 2026-06-27 - [Frustum Culling & Rendering Constants]
+**Learning:** In a hex-grid canvas application with thousands of tiles, iterating through the entire tile map every frame is a massive bottleneck. Implementing frustum culling by converting viewport corners to axial coordinate ranges allows the rendering complexity to scale with the screen size O(Visible Tiles) rather than the map size O(Total Tiles). Additionally, pre-calculating mathematical constants like `Math.sqrt(3)` and hexagon corner offsets eliminates redundant expensive calculations in high-frequency rendering loops.
+**Action:** Always implement frustum culling for large-scale canvas grids and pre-calculate any geometry-related constants or offsets used within rendering loops.
