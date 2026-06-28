@@ -18,6 +18,10 @@ export interface Point {
   y: number;
 }
 
+export const SQRT_3 = Math.sqrt(3);
+export const SQRT_3_2 = SQRT_3 / 2;
+export const SQRT_3_3 = SQRT_3 / 3;
+
 export function axialToCube(axial: Axial): Cube {
   const x = axial.q;
   const z = axial.r;
@@ -60,7 +64,7 @@ export function getAxialNeighbors(axial: Axial): Axial[] {
  */
 export function axialToPixel(axial: Axial, size: number): Point {
   const x = size * (3 / 2 * axial.q);
-  const y = size * (Math.sqrt(3) / 2 * axial.q + Math.sqrt(3) * axial.r);
+  const y = size * (SQRT_3_2 * axial.q + SQRT_3 * axial.r);
   return { x, y };
 }
 
@@ -69,7 +73,7 @@ export function axialToPixel(axial: Axial, size: number): Point {
  */
 export function pixelToAxial(point: Point, size: number): Axial {
   const q = (2 / 3 * point.x) / size;
-  const r = (-1 / 3 * point.x + Math.sqrt(3) / 3 * point.y) / size;
+  const r = (-1 / 3 * point.x + SQRT_3_3 * point.y) / size;
   return axialRound({ q, r });
 }
 
@@ -94,18 +98,3 @@ export function axialRound(axial: Axial): Axial {
   return cubeToAxial({ x: rx, y: ry, z: rz });
 }
 
-/**
- * Returns the 6 corners of a hexagon in pixel coordinates.
- */
-export function getHexCorners(center: Point, size: number): Point[] {
-  const corners: Point[] = [];
-  for (let i = 0; i < 6; i++) {
-    const angle_deg = 60 * i;
-    const angle_rad = Math.PI / 180 * angle_deg;
-    corners.push({
-      x: center.x + size * Math.cos(angle_rad),
-      y: center.y + size * Math.sin(angle_rad)
-    });
-  }
-  return corners;
-}
