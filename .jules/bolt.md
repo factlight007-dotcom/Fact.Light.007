@@ -1,0 +1,3 @@
+## 2025-05-15 - [Rendering Optimization: Frustum Culling & Math Inlining]
+**Learning:** Rendering 6,400 tiles (80x80 map) every frame using `tiles.forEach` was a major bottleneck. By implementing frustum culling, we reduced draw calls from O(N) to O(Visible), which is approximately a 90-95% reduction when zoomed in. Pre-calculating hex offsets and inlining axial-to-pixel math further reduced CPU overhead by eliminating thousands of trig calls and object allocations per frame.
+**Action:** Use Map-based coordinate lookups for spatial rendering and pre-calculate all static geometric constants (SQRT_3, HEX_OFFSETS) outside the render loop.
