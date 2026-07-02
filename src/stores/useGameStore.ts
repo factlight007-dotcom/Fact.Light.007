@@ -152,16 +152,22 @@ export const useGameStore = create<GameState>((set, get) => ({
 
             // Calculate food from owned tiles
             let totalFoodYield = 2; // Base food
-            Array.from(state.tiles.values()).forEach(tile => {
-                if (tile.ownerId === city.civId && tile.cityId === undefined) {
-                    // Tiles within a certain radius of the city provide food
-                    const dist = Math.sqrt(Math.pow(tile.q - city.q, 2) + Math.pow(tile.r - city.r, 2));
-                    if (dist < 3) {
+
+            // Optimization: Only check tiles within a small radius around the city
+            // rather than iterating over the entire map (O(Cities * Tiles) -> O(Cities * Constant))
+            for (let dq = -2; dq <= 2; dq++) {
+                for (let dr = -2; dr <= 2; dr++) {
+                    if (dq * dq + dr * dr >= 9) continue; // Original logic: dist < 3
+
+                    const tileId = getTileId(city.q + dq, city.r + dr);
+                    const tile = state.tiles.get(tileId);
+
+                    if (tile && tile.ownerId === city.civId && tile.cityId === undefined) {
                         if (tile.resource === ResourceType.Food) totalFoodYield += 3;
                         if (tile.biome === 'Plains') totalFoodYield += 1;
                     }
                 }
-            });
+            }
 
             const foodConsumption = updatedCity.population * 2;
             updatedCity.foodGrowth = totalFoodYield - foodConsumption;
