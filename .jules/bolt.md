@@ -1,0 +1,3 @@
+## 2025-05-14 - [Frustum Culling & Math Inlining]
+**Learning:** For a hex-grid based canvas, iterating over the entire Map of tiles (O(N)) during every render frame is a major bottleneck as the map size grows. Implementing frustum culling by calculating axial bounds from the viewport reduced the work from 6,400 tiles to ~400 tiles for an 80x80 map. Inlining pixel conversion and pre-calculating hex offsets also reduced function call overhead and trigonometric operations in the hot loop.
+**Action:** Always check for O(N) tile iterations in rendering or simulation loops and consider spatial partitioning or coordinate-based lookups (Map.get) with bounds checking instead.

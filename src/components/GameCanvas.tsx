@@ -1,9 +1,22 @@
 import React, { useRef, useEffect, useState, useCallback, useImperativeHandle, forwardRef } from 'react';
 import { useGameStore } from '../stores/useGameStore';
-import { axialToPixel, getHexCorners, pixelToAxial, Point } from '../utils/hexMath';
+import { pixelToAxial } from '../utils/hexMath';
 import { BIOME_COLORS, RESOURCE_ICONS } from '../modules/world/renderUtils';
+import { getTileId } from '../types/world';
 
 const HEX_SIZE = 30;
+const SQRT_3 = Math.sqrt(3);
+const SQRT_3_2 = SQRT_3 / 2;
+const SQRT_3_3 = SQRT_3 / 3;
+
+// Pre-calculate hex corner offsets
+const HEX_OFFSETS = Array.from({ length: 6 }, (_, i) => {
+    const angle_rad = (Math.PI / 180) * (60 * i);
+    return {
+        x: HEX_SIZE * Math.cos(angle_rad),
+        y: HEX_SIZE * Math.sin(angle_rad)
+    };
+});
 
 export interface GameCanvasHandle {
     jumpTo: (normX: number, normY: number) => void;
@@ -49,52 +62,88 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
     ctx.translate(canvas.width / 2 + camera.x, canvas.height / 2 + camera.y);
     ctx.scale(camera.zoom, camera.zoom);
 
-    // Render Tiles
-    tiles.forEach((tile) => {
-      const center = axialToPixel({ q: tile.q, r: tile.r }, HEX_SIZE);
-      const corners = getHexCorners(center, HEX_SIZE);
+    // Frustum culling: calculate visible range in world space
+    const left = (-canvas.width / 2 - camera.x) / camera.zoom;
+    const right = (canvas.width / 2 - camera.x) / camera.zoom;
+    const top = (-canvas.height / 2 - camera.y) / camera.zoom;
+    const bottom = (canvas.height / 2 - camera.y) / camera.zoom;
 
-      // Draw Hexagon
-      ctx.beginPath();
-      ctx.moveTo(corners[0].x, corners[0].y);
-      for (let i = 1; i < 6; i++) {
-        ctx.lineTo(corners[i].x, corners[i].y);
-      }
-      ctx.closePath();
+    // Convert viewport corners to axial coordinates to find min/max q and r
+    const viewportCorners = [
+        { x: left, y: top },
+        { x: right, y: top },
+        { x: left, y: bottom },
+        { x: right, y: bottom }
+    ];
 
-      // Fill with biome color
-      ctx.fillStyle = BIOME_COLORS[tile.biome];
-      ctx.fill();
-
-      // Stroke border
-      ctx.strokeStyle = tile.id === selectedTileId ? '#ffffff' : '#334155';
-      ctx.lineWidth = tile.id === selectedTileId ? 2 : 0.5;
-      ctx.stroke();
-
-      // Draw Resource
-      if (tile.resource) {
-        ctx.font = '12px serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(RESOURCE_ICONS[tile.resource] || '', center.x, center.y);
-      }
-
-      // Draw City
-      if (tile.cityId) {
-        const city = cities[tile.cityId];
-        const civ = civilizations[city.civId];
-        ctx.fillStyle = civ?.color || '#ffffff';
-        ctx.beginPath();
-        ctx.rect(center.x - 8, center.y - 8, 16, 16);
-        ctx.fill();
-        ctx.strokeStyle = '#000000';
-        ctx.stroke();
-
-        ctx.font = 'bold 10px sans-serif';
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(city.name, center.x, center.y - 15);
-      }
+    let minQ = Infinity, maxQ = -Infinity, minR = Infinity, maxR = -Infinity;
+    viewportCorners.forEach(p => {
+        const q = (2/3 * p.x) / HEX_SIZE;
+        const r = (-1/3 * p.x + SQRT_3_3 * p.y) / HEX_SIZE;
+        minQ = Math.min(minQ, q);
+        maxQ = Math.max(maxQ, q);
+        minR = Math.min(minR, r);
+        maxR = Math.max(maxR, r);
     });
+
+    // Add padding to ensure partial hexes are rendered
+    const startQ = Math.floor(minQ) - 1;
+    const endQ = Math.ceil(maxQ) + 1;
+    const startR = Math.floor(minR) - 1;
+    const endR = Math.ceil(maxR) + 1;
+
+    // Render only visible tiles
+    for (let q = startQ; q <= endQ; q++) {
+        for (let r = startR; r <= endR; r++) {
+            const tile = tiles.get(getTileId(q, r));
+            if (!tile) continue;
+
+            // Optimized axial to pixel conversion
+            const x = HEX_SIZE * (1.5 * q);
+            const y = HEX_SIZE * (SQRT_3_2 * q + SQRT_3 * r);
+
+            // Draw Hexagon using pre-calculated offsets
+            ctx.beginPath();
+            ctx.moveTo(x + HEX_OFFSETS[0].x, y + HEX_OFFSETS[0].y);
+            for (let i = 1; i < 6; i++) {
+                ctx.lineTo(x + HEX_OFFSETS[i].x, y + HEX_OFFSETS[i].y);
+            }
+            ctx.closePath();
+
+            // Fill with biome color
+            ctx.fillStyle = BIOME_COLORS[tile.biome];
+            ctx.fill();
+
+            // Stroke border
+            ctx.strokeStyle = tile.id === selectedTileId ? '#ffffff' : '#334155';
+            ctx.lineWidth = tile.id === selectedTileId ? 2 : 0.5;
+            ctx.stroke();
+
+            // Draw Resource
+            if (tile.resource) {
+                ctx.font = '12px serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(RESOURCE_ICONS[tile.resource] || '', x, y);
+            }
+
+            // Draw City
+            if (tile.cityId) {
+                const city = cities[tile.cityId];
+                const civ = civilizations[city.civId];
+                ctx.fillStyle = civ?.color || '#ffffff';
+                ctx.beginPath();
+                ctx.rect(x - 8, y - 8, 16, 16);
+                ctx.fill();
+                ctx.strokeStyle = '#000000';
+                ctx.stroke();
+
+                ctx.font = 'bold 10px sans-serif';
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(city.name, x, y - 15);
+            }
+        }
+    }
 
     ctx.restore();
   }, [tiles, camera, civilizations, cities, selectedTileId]);
@@ -132,10 +181,7 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
     }
   };
 
-  const handleMouseUp = (e: React.MouseEvent) => {
-    if (!isDragging) {
-        // Handle click
-    }
+  const handleMouseUp = () => {
     setIsDragging(false);
   };
 
