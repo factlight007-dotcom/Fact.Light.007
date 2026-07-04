@@ -1,9 +1,21 @@
 import React, { useRef, useEffect, useState, useCallback, useImperativeHandle, forwardRef } from 'react';
 import { useGameStore } from '../stores/useGameStore';
-import { axialToPixel, getHexCorners, pixelToAxial, Point } from '../utils/hexMath';
+import { pixelToAxial } from '../utils/hexMath';
 import { BIOME_COLORS, RESOURCE_ICONS } from '../modules/world/renderUtils';
+import { getTileId } from '../types/world';
 
 const HEX_SIZE = 30;
+const SQRT_3 = Math.sqrt(3);
+const SQRT_3_2 = SQRT_3 / 2;
+
+// Pre-calculate hexagon corner offsets to avoid re-calculating them every frame for every tile
+const HEX_OFFSETS = Array.from({ length: 6 }, (_, i) => {
+    const angle_rad = (Math.PI / 180) * (60 * i);
+    return {
+        x: Math.cos(angle_rad) * HEX_SIZE,
+        y: Math.sin(angle_rad) * HEX_SIZE
+    };
+});
 
 export interface GameCanvasHandle {
     jumpTo: (normX: number, normY: number) => void;
@@ -49,52 +61,84 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
     ctx.translate(canvas.width / 2 + camera.x, canvas.height / 2 + camera.y);
     ctx.scale(camera.zoom, camera.zoom);
 
-    // Render Tiles
-    tiles.forEach((tile) => {
-      const center = axialToPixel({ q: tile.q, r: tile.r }, HEX_SIZE);
-      const corners = getHexCorners(center, HEX_SIZE);
+    // --- FRUSTUM CULLING ---
+    // Calculate the visible area in world coordinates
+    const left = (-canvas.width / 2 - camera.x) / camera.zoom;
+    const right = (canvas.width / 2 - camera.x) / camera.zoom;
+    const top = (-canvas.height / 2 - camera.y) / camera.zoom;
+    const bottom = (canvas.height / 2 - camera.y) / camera.zoom;
 
-      // Draw Hexagon
-      ctx.beginPath();
-      ctx.moveTo(corners[0].x, corners[0].y);
-      for (let i = 1; i < 6; i++) {
-        ctx.lineTo(corners[i].x, corners[i].y);
-      }
-      ctx.closePath();
+    // Convert corners of the viewport to axial coordinates to find the range of visible tiles
+    // We use a simplified bounding box approach for axial coordinates
+    const q_min = Math.floor(pixelToAxial({ x: left, y: top }, HEX_SIZE).q) - 1;
+    const q_max = Math.ceil(pixelToAxial({ x: right, y: bottom }, HEX_SIZE).q) + 1;
+    const r_min = Math.floor(Math.min(
+        pixelToAxial({ x: left, y: top }, HEX_SIZE).r,
+        pixelToAxial({ x: right, y: top }, HEX_SIZE).r,
+        pixelToAxial({ x: left, y: bottom }, HEX_SIZE).r,
+        pixelToAxial({ x: right, y: bottom }, HEX_SIZE).r
+    )) - 1;
+    const r_max = Math.ceil(Math.max(
+        pixelToAxial({ x: left, y: top }, HEX_SIZE).r,
+        pixelToAxial({ x: right, y: top }, HEX_SIZE).r,
+        pixelToAxial({ x: left, y: bottom }, HEX_SIZE).r,
+        pixelToAxial({ x: right, y: bottom }, HEX_SIZE).r
+    )) + 1;
 
-      // Fill with biome color
-      ctx.fillStyle = BIOME_COLORS[tile.biome];
-      ctx.fill();
+    // Render only visible tiles
+    for (let q = q_min; q <= q_max; q++) {
+        const centerX = HEX_SIZE * 1.5 * q;
+        const y_base_q = HEX_SIZE * SQRT_3_2 * q;
 
-      // Stroke border
-      ctx.strokeStyle = tile.id === selectedTileId ? '#ffffff' : '#334155';
-      ctx.lineWidth = tile.id === selectedTileId ? 2 : 0.5;
-      ctx.stroke();
+        for (let r = r_min; r <= r_max; r++) {
+            const tile = tiles.get(getTileId(q, r));
+            if (!tile) continue;
 
-      // Draw Resource
-      if (tile.resource) {
-        ctx.font = '12px serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(RESOURCE_ICONS[tile.resource] || '', center.x, center.y);
-      }
+            // Inline axialToPixel for performance
+            const centerY = y_base_q + HEX_SIZE * SQRT_3 * r;
 
-      // Draw City
-      if (tile.cityId) {
-        const city = cities[tile.cityId];
-        const civ = civilizations[city.civId];
-        ctx.fillStyle = civ?.color || '#ffffff';
-        ctx.beginPath();
-        ctx.rect(center.x - 8, center.y - 8, 16, 16);
-        ctx.fill();
-        ctx.strokeStyle = '#000000';
-        ctx.stroke();
+            // Draw Hexagon using pre-calculated offsets
+            ctx.beginPath();
+            ctx.moveTo(centerX + HEX_OFFSETS[0].x, centerY + HEX_OFFSETS[0].y);
+            for (let i = 1; i < 6; i++) {
+                ctx.lineTo(centerX + HEX_OFFSETS[i].x, centerY + HEX_OFFSETS[i].y);
+            }
+            ctx.closePath();
 
-        ctx.font = 'bold 10px sans-serif';
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(city.name, center.x, center.y - 15);
-      }
-    });
+            // Fill with biome color
+            ctx.fillStyle = BIOME_COLORS[tile.biome];
+            ctx.fill();
+
+            // Stroke border
+            ctx.strokeStyle = tile.id === selectedTileId ? '#ffffff' : '#334155';
+            ctx.lineWidth = tile.id === selectedTileId ? 2 : 0.5;
+            ctx.stroke();
+
+            // Draw Resource
+            if (tile.resource) {
+                ctx.font = '12px serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(RESOURCE_ICONS[tile.resource] || '', centerX, centerY);
+            }
+
+            // Draw City
+            if (tile.cityId) {
+                const city = cities[tile.cityId];
+                const civ = civilizations[city.civId];
+                ctx.fillStyle = civ?.color || '#ffffff';
+                ctx.beginPath();
+                ctx.rect(centerX - 8, centerY - 8, 16, 16);
+                ctx.fill();
+                ctx.strokeStyle = '#000000';
+                ctx.stroke();
+
+                ctx.font = 'bold 10px sans-serif';
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(city.name, centerX, centerY - 15);
+            }
+        }
+    }
 
     ctx.restore();
   }, [tiles, camera, civilizations, cities, selectedTileId]);
@@ -132,7 +176,7 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
     }
   };
 
-  const handleMouseUp = (e: React.MouseEvent) => {
+  const handleMouseUp = () => {
     if (!isDragging) {
         // Handle click
     }
