@@ -1,6 +1,6 @@
 import React from 'react';
 import { useGameStore } from '../stores/useGameStore';
-import { MapPin, Users, Hammer, Wheat, Shield, Info } from 'lucide-react';
+import { MapPin, Users, Hammer, Wheat, Shield } from 'lucide-react';
 import { BIOME_COLORS } from '../modules/world/renderUtils';
 import { TECH_TREE } from '../types/tech';
 

@@ -1,5 +1,3 @@
-import { Axial } from '../utils/hexMath';
-
 export enum BiomeType {
   Ocean = 'Ocean',
   Coast = 'Coast',

@@ -1,6 +1,6 @@
 import React, { useRef, useEffect, useState, useCallback, useImperativeHandle, forwardRef } from 'react';
 import { useGameStore } from '../stores/useGameStore';
-import { axialToPixel, getHexCorners, pixelToAxial, Point } from '../utils/hexMath';
+import { axialToPixel, getHexCorners, pixelToAxial } from '../utils/hexMath';
 import { BIOME_COLORS, RESOURCE_ICONS } from '../modules/world/renderUtils';
 
 const HEX_SIZE = 30;
@@ -132,7 +132,7 @@ const GameCanvas = forwardRef<GameCanvasHandle>((_, ref) => {
     }
   };
 
-  const handleMouseUp = (e: React.MouseEvent) => {
+  const handleMouseUp = () => {
     if (!isDragging) {
         // Handle click
     }

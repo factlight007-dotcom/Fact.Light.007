@@ -1,9 +1,9 @@
 import React from 'react';
 import { useGameStore } from '../stores/useGameStore';
-import { Globe, Users, Building2, Flag, Calendar, Trophy } from 'lucide-react';
+import { Globe, Users, Calendar, Trophy } from 'lucide-react';
 
 const StatsPanel: React.FC = () => {
-  const { civilizations, cities, turn, era, year } = useGameStore();
+  const { civilizations, cities, turn, era } = useGameStore();
 
   const civArray = Object.values(civilizations);
   const totalPop = Object.values(cities).reduce((acc, c) => acc + c.population, 0);

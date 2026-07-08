@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import { Tile, ResourceType, getTileId } from '../types/world';
-import { Civilization, City } from '../types/civ';
+import { Tile, ResourceType, getTileId, BiomeType } from '../types/world';
+import { Civilization, City, Personality } from '../types/civ';
 import { HistoryEvent } from '../types/history';
 import { WorldGenerator } from '../modules/world/WorldGenerator';
 import { TECH_TREE, ERAS } from '../types/tech';
@@ -64,7 +64,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       id: 'player',
       name: 'Human Tribe',
       color: '#3b82f6', // blue-500
-      personality: 'Diplomatic' as any,
+      personality: Personality.Diplomatic,
       isPlayer: true,
       isAlive: true,
       discoveredTechs: [],
@@ -80,7 +80,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             id: 'ai_1',
             name: 'Rome',
             color: '#ef4444', // red-500
-            personality: 'Expansionist' as any,
+            personality: Personality.Expansionist,
             isPlayer: false,
             isAlive: true,
             discoveredTechs: [],
@@ -92,7 +92,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             id: 'ai_2',
             name: 'Greece',
             color: '#06b6d4', // cyan-500
-            personality: 'Scientific' as any,
+            personality: Personality.Scientific,
             isPlayer: false,
             isAlive: true,
             discoveredTechs: [],
@@ -134,11 +134,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         const currentYear = get().year;
         const yearIncrement = currentYear < 0 ? 100 : (currentYear < 1500 ? 50 : 1);
 
-        set(state => ({
+        set({
             turn: currentTurn + 1,
             year: currentYear + yearIncrement,
             isProcessingTurn: false
-        }));
+        });
     });
   },
 
@@ -147,21 +147,26 @@ export const useGameStore = create<GameState>((set, get) => ({
         const newCities = { ...state.cities };
         const newCivs = { ...state.civilizations };
 
-        Object.values(newCities).forEach(city => {
+        Object.values(newCities).forEach((city: City) => {
             const updatedCity = { ...city };
 
             // Calculate food from owned tiles
             let totalFoodYield = 2; // Base food
-            Array.from(state.tiles.values()).forEach(tile => {
-                if (tile.ownerId === city.civId && tile.cityId === undefined) {
-                    // Tiles within a certain radius of the city provide food
-                    const dist = Math.sqrt(Math.pow(tile.q - city.q, 2) + Math.pow(tile.r - city.r, 2));
-                    if (dist < 3) {
-                        if (tile.resource === ResourceType.Food) totalFoodYield += 3;
-                        if (tile.biome === 'Plains') totalFoodYield += 1;
+            // BOLT: Optimized O(Tiles) search to O(1) localized lookup (radius 3)
+            for (let dq = -2; dq <= 2; dq++) {
+                for (let dr = -2; dr <= 2; dr++) {
+                    const tileId = getTileId(city.q + dq, city.r + dr);
+                    const tile = state.tiles.get(tileId);
+
+                    if (tile && tile.ownerId === city.civId && tile.cityId === undefined) {
+                        const distSq = dq * dq + dr * dr;
+                        if (distSq < 9) { // Equivalent to dist < 3
+                            if (tile.resource === ResourceType.Food) totalFoodYield += 3;
+                            if (tile.biome === BiomeType.Plains) totalFoodYield += 1;
+                        }
                     }
                 }
-            });
+            }
 
             const foodConsumption = updatedCity.population * 2;
             updatedCity.foodGrowth = totalFoodYield - foodConsumption;
@@ -172,7 +177,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                 updatedCity.foodSurplus = 0;
                 updatedCity.foodRequired = updatedCity.population * 10;
 
-                if (state.civilizations[city.civId]?.isPlayer) {
+                if (newCivs[city.civId]?.isPlayer) {
                     get().addHistoryEvent({
                         description: `${city.name} population grew to ${updatedCity.population}.`,
                         type: 'milestone'
@@ -224,7 +229,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         Object.values(newCivs).forEach(civ => {
             if (!civ.currentResearchId) return;
 
-            const tech = TECH_TREE.find((t: any) => t.id === civ.currentResearchId);
+            const tech = TECH_TREE.find((t) => t.id === civ.currentResearchId);
             if (!tech) return;
 
             const updatedCiv = { ...civ };
@@ -247,9 +252,9 @@ export const useGameStore = create<GameState>((set, get) => ({
                 }
 
                 // Era progression check
-                const eraTechs = TECH_TREE.filter((t: any) => t.era === state.era);
+                const eraTechs = TECH_TREE.filter((t) => t.era === state.era);
                 const discoveredEraTechs = updatedCiv.discoveredTechs.filter(id =>
-                    TECH_TREE.find((t: any) => t.id === id)?.era === state.era
+                    TECH_TREE.find((t) => t.id === id)?.era === state.era
                 );
 
                 if (discoveredEraTechs.length >= Math.min(eraTechs.length, 3)) {
@@ -276,7 +281,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
             const neighbors = getAxialNeighbors({ q: city.q, r: city.r });
             const potentialTiles = neighbors
-                .map((n: any) => getTileId(n.q, n.r))
+                .map((n) => getTileId(n.q, n.r))
                 .filter((id: string) => {
                     const t = newTiles.get(id);
                     return t && !t.ownerId && t.biome !== 'Ocean';
