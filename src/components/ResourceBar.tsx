@@ -1,7 +1,6 @@
 import React from 'react';
 import { useGameStore } from '../stores/useGameStore';
 import { Apple, Trees, Mountain, Coins, Factory, Radiation } from 'lucide-react';
-import { ResourceType } from '../types/world';
 
 const RESOURCE_ICONS: Record<string, React.ReactNode> = {
   Food: <Apple size={14} className="text-red-400" />,

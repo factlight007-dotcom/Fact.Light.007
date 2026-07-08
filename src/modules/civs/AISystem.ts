@@ -3,6 +3,7 @@ import { BiomeType, Tile } from '../../types/world';
 import { Civilization, City, Personality } from '../../types/civ';
 import { TECH_TREE } from '../../types/tech';
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
 export class AISystem {
   static processTurns() {
     const state = useGameStore.getState();
@@ -16,14 +17,14 @@ export class AISystem {
   }
 
   private static processCivTurn(civ: Civilization, state: any) {
-    const civCities = Object.values(state.cities).filter((c: any) => c.civId === civ.id) as City[];
+    const civCities = (Object.values(state.cities) as City[]).filter((c: City) => c.civId === civ.id);
 
     if (civCities.length === 0) {
       this.autoFoundCity(civ, state);
     } else {
         // AI Research selection
         if (!civ.currentResearchId) {
-            this.selectAIResearch(civ, state);
+            this.selectAIResearch(civ);
         }
 
         // AI Expansion based on personality
@@ -48,7 +49,7 @@ export class AISystem {
     }
   }
 
-  private static selectAIResearch(civ: Civilization, state: any) {
+  private static selectAIResearch(civ: Civilization) {
     const available = TECH_TREE.filter(t =>
         !civ.discoveredTechs.includes(t.id) &&
         t.prerequisites.every(pre => civ.discoveredTechs.includes(pre))

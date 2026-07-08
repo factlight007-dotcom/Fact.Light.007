@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useGameStore } from '../stores/useGameStore';
-import { Scroll, History as HistoryIcon, Filter } from 'lucide-react';
+import { History as HistoryIcon } from 'lucide-react';
 
 const HistoryPanel: React.FC = () => {
   const { history } = useGameStore();

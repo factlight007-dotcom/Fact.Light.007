@@ -7,13 +7,13 @@ import TechPanel from './components/TechPanel';
 import StatsPanel from './components/StatsPanel';
 import ResourceBar from './components/ResourceBar';
 import DetailPanel from './components/DetailPanel';
-import { ChevronRight, ChevronLeft, BookOpen, History as HistoryIcon, Globe } from 'lucide-react';
+import { BookOpen, History as HistoryIcon, Globe } from 'lucide-react';
 import { saveGame, loadGame } from './modules/save/SaveSystem';
 
 const App: React.FC = () => {
   const { initGame, turn, year, era, isProcessingTurn, nextTurn } = useGameStore();
   const [sidePanel, setSidePanel] = useState<'none' | 'history' | 'tech' | 'stats'>('none');
-  const [lastEra, setLastEra] = useState(era);
+  const eraRef = React.useRef(era);
   const [showEraNote, setShowEraNote] = useState(false);
   const canvasRef = React.useRef<GameCanvasHandle>(null);
 
@@ -22,12 +22,13 @@ const App: React.FC = () => {
   }, [initGame]);
 
   useEffect(() => {
-    if (era !== lastEra) {
+    if (era !== eraRef.current) {
+        eraRef.current = era;
         setShowEraNote(true);
-        setLastEra(era);
-        setTimeout(() => setShowEraNote(false), 5000);
+        const timer = setTimeout(() => setShowEraNote(false), 5000);
+        return () => clearTimeout(timer);
     }
-  }, [era, lastEra]);
+  }, [era]);
 
   return (
     <div className="fixed inset-0 bg-game-bg text-white flex flex-col overflow-hidden select-none">
